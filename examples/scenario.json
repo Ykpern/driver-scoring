@@ -1,0 +1,24 @@
+{
+  "sessions": [
+    {
+      "driver": "a",
+      "samples": [
+        {
+          "speed_kmh": 40,
+          "limit_kmh": 50,
+          "acceleration_ms2": 0
+        }
+      ]
+    },
+    {
+      "driver": "b",
+      "samples": [
+        {
+          "speed_kmh": 90,
+          "limit_kmh": 50,
+          "acceleration_ms2": -4
+        }
+      ]
+    }
+  ]
+}
