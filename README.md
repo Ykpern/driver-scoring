@@ -1,126 +1,175 @@
 # Driver Behavior Scoring
 
-Analyze synthetic speed and acceleration data, count acceleration, braking and speed-limit events, and compute an explainable demonstration score. Do not use as an actual safety or insurance rating.
+[![Tests](https://github.com/Ykpern/driver-scoring/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/driver-scoring/actions/workflows/tests.yml)
 
-## Run
+The goal is to make a simple synthetic driving score explainable: instead of presenting one number, the report shows which kinds of observations influence it.
 
-```sh
-python driving_score.py sample.csv
+## How it works
+
+The model assigns penalties for demo speed and acceleration/braking thresholds. The workflow groups sessions by driver. The risk profiler normalizes excess speed and harsh braking by sample count and builds a ranking, exposing the separate contributing rates.
+
+```mermaid
+flowchart TD
+    A["Driver sample sessions"]
+    B["Compute threshold-based score"]
+    C["Normalize exposure and risk factors"]
+    D["Driver comparison report"]
+    A --> B
+    A --> C
+    B --> D
+    C --> D
+    D --> E["CLI or local HTTP response"]
 ```
 
-## Test
+The two branches use the same input. `risk_profile.py` contributes its own findings to the report assembled by `driver_report.py`, so the results can be inspected side by side.
+
+## Getting started
+
+**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
 
 ```sh
-python test_driving_score.py
+git clone https://github.com/Ykpern/driver-scoring.git
+cd driver-scoring
 ```
 
-This educational prototype uses Python 3.10+ and the standard library.
-
-## Design and implementation
-
-**Domain:** Telemetry analytics
-
-Classify each sample against demonstration acceleration, braking and speed thresholds, then calculate a normalized penalty.
-
-## Data contract and behavior
-
-CSV expects speed_kmh, limit_kmh and acceleration_ms2. Output includes count and score. The score is illustrative.
-
-## Repository structure
-
-| File | Responsibility |
-|---|---|
-| driving_score.py | Core implementation and application entry point |
-| README.md | Usage and project documentation |
-| test_driving_score.py | Automated functional checks |
-| .github/workflows/tests.yml | GitHub Actions workflow |
-
-## Test coverage
-
-Perfect baseline, event counts and score reduction on adverse synthetic samples.
-
-The test suite runs locally without third-party dependencies or production credentials. Continuous integration executes the same project-level test command.
-
-## Engineering trade-offs and next steps
-
-This repository is a self-contained implementation prototype. For a larger or production deployment: Use validated real-world calibration before considering any actual driver or safety assessment.
-
-## Advanced workflow
-
-Compare synthetic driver sessions, aggregate event rates by driver, and calculate a reproducible session ranking with explicit sample counts.
-
-The advanced workflow loads a structured scenario, executes the domain-specific pipeline, and returns a reproducible JSON report. It can be run independently of the original demonstration.
+Run the complete example without starting a server:
 
 ```sh
 python report_cli.py --input examples/scenario.json --output report.json
-python test_driver_report.py
 ```
 
-### Extended structure
-
-| File | Responsibility |
-|---|---|
-| `driver_report.py` | Domain-specific workflow and report logic |
-| `report_cli.py` | JSON scenario validation, CLI and atomic report writing |
-| `examples/scenario.json` | Reproducible input fixture |
-| `test_driver_report.py` | Functional behavior, direct execution, CLI integration and malformed input tests |
-
-The scenario data is illustrative and can be changed locally. The original and extended test suites run independently in continuous integration.
-
-## Interactive development workbench
-
-Launch the local HTTP service to edit the scenario and view live execution results in a web interface.
-
-    python server.py --port 8000
-
-Open http://127.0.0.1:8000. The interface loads the sample scenario, validates JSON and invokes the domain-specific workflow through the local API. Results can be exported as JSON. The service binds to loopback and is intended for local development.
-
-### Local API
-
-| Method | Endpoint | Response |
-|---|---|---|
-| GET | /api/info | Project metadata |
-| GET | /api/scenario | Example input |
-| POST | /api/run | Workflow execution report |
-
-Integration verification: python test_server.py. The test starts an isolated local HTTP server, loads the frontend and scenario, submits a real workflow request, and checks invalid request handling.
-
-## Modular architecture and engineering analysis
-
-**Exposure-normalized driver risk factors and fleet percentile ranking.** The domain-specific `risk_profile.py` module operates on the scenario data independently of the original implementation. Its result is included under `engineering_analysis` in every CLI and HTTP report. The analysis is local and uses the synthetic demonstration inputs in `examples/scenario.json`.
-
-| Module | Responsibility |
-|---|---|
-| `driving_score.py` | Core domain algorithms and models |
-| `driver_report.py` | Scenario orchestration and combined report |
-| `risk_profile.py` | Exposure-normalized driver risk factors and fleet percentile ranking |
-| `report_cli.py` | Offline command-line execution |
-| `server.py` | Local HTTP API and web workbench |
-| `client.py` | HTTP client with structured errors and report output |
-| `test_driving_score.py`, `test_driver_report.py` | Core and scenario checks |
-| `test_risk_profile.py` | New analysis, report integration and input immutability |
-| `test_server.py`, `test_client.py` | Real local HTTP integration tests |
-
-Run the complete scenario offline:
+For the interactive workbench, start the local service:
 
 ```sh
-python report_cli.py --input examples/scenario.json
+python server.py --port 8000
 ```
 
-Alternatively, start `python server.py --port 8000` in one terminal and run the client in another:
+Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+
+## Input and sample results
+
+`sessions` contains driver IDs and samples with speed, speed limit in km/h and acceleration in m/s².
+
+| Field | Shape in the fixture |
+| --- | --- |
+| `sessions` | array (2 items; object) |
+
+The shipped input in `examples/scenario.json` is reproduced below.
+
+```json
+{
+  "sessions": [
+    {
+      "driver": "a",
+      "samples": [
+        {
+          "speed_kmh": 40,
+          "limit_kmh": 50,
+          "acceleration_ms2": 0
+        }
+      ]
+    },
+    {
+      "driver": "b",
+      "samples": [
+        {
+          "speed_kmh": 90,
+          "limit_kmh": 50,
+          "acceleration_ms2": -4
+        }
+      ]
+    }
+  ]
+}
+```
+
+### What to look for in the report
+
+The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
+
+| Result field | Meaning | Sample result |
+| --- | --- | --- |
+| `drivers` | Core driver summary | 2 items (see full report) |
+| `engineering_analysis.highest_risk` | Highest-ranked synthetic risk ID | `"b"` |
+| `engineering_analysis.drivers` | Per-driver exposure and rates | 2 items; first: `{"driver": "a", "exposure": 1, "speeding_rate": 0.0, "harsh_braking_rate": 0.0, "risk": 0.0, "risk_rank": 1}` |
+
+The `engineering_analysis` section comes from `risk_profile.py`. It uses the assumptions described in the implementation notes above.
+
+### Experiment
+
+Change a sample from below-limit speed to above-limit speed and observe how the component rates change.
+
+## Repository map
+
+| File or directory | Responsibility |
+| --- | --- |
+| [`driving_score.py`](driving_score.py) | Compute threshold-based score. |
+| [`driver_report.py`](driver_report.py) | Parse the current scenario and assemble the primary and independent reports. |
+| [`risk_profile.py`](risk_profile.py) | Normalize exposure and risk factors. |
+| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
+| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
+| `server.py` | Loopback HTTP API and static workbench assets. |
+| `client.py` | Local HTTP client with JSON responses and structured errors. |
+| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
+| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
+| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
+| `.github/workflows/tests.yml` | CI commands for the repository. |
+
+## Local API and batch execution
+
+The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
 ```
 
-Run all tests with `python -m unittest discover` and the individual scripts listed in CI (the original assertion-based checks also run as standalone scripts).
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/info` | Project title and request-size metadata. |
+| `GET` | `/api/scenario` | Complete sample scenario. |
+| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
+| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
 
-## Concurrent scenario batches
+Example of an equivalent request in PowerShell (with the server running):
 
-`batch_runner.py` executes a bounded batch of up to 16 scenarios with up to four workers. Results retain input order, each successful scenario has a canonical SHA-256 input fingerprint, and an invalid entry does not abort unrelated entries. Example:
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+Run several scenarios locally without HTTP:
 
 ```sh
 python batch_runner.py examples/batch.json --workers 2
 ```
 
-The local HTTP API also accepts `POST /api/batch` with `{"items": [...], "workers": 2}`. Each item has an `id` and a `scenario` object. The client exposes `ScenarioClient.batch(items, workers)`; `test_batch_runner.py` verifies both local execution and live HTTP transport. Inputs and reports are not persisted unless an output is explicitly requested.
+Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
+
+## Tests
+
+Core checks: Perfect baseline, event counts and score reduction on adverse synthetic samples.
+
+The scenario and `risk_profile.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
+
+A regression check from [`test_risk_profile.py`](test_risk_profile.py) pins the following sample expectations (excerpt):
+
+```python
+self.assertEqual(report['highest_risk'], 'b')
+self.assertEqual(report['drivers'][0]['speeding_rate'], 0)
+```
+
+Run the same standalone test scripts configured in GitHub Actions:
+
+```sh
+python test_driving_score.py
+python test_driver_report.py
+python test_server.py
+python test_risk_profile.py
+python test_client.py
+python test_batch_runner.py
+```
+
+## Scope and trade-offs
+
+This is not a validated safety, insurance or driver assessment model. Sample count is not a substitute for actual driving exposure.
+
+A natural next step would be to use validated real-world calibration before considering any actual driver or safety assessment.
