@@ -8,20 +8,25 @@ The goal is to make a simple synthetic driving score explainable: instead of pre
 
 The model assigns penalties for demo speed and acceleration/braking thresholds. The workflow groups sessions by driver. The risk profiler normalizes excess speed and harsh braking by sample count and builds a ranking, exposing the separate contributing rates.
 
-```mermaid
-flowchart TD
-    A["Driver sample sessions"]
-    B["Compute threshold-based score"]
-    C["Normalize exposure and risk factors"]
-    D["Driver comparison report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
-```
+### Driver exposure and synthetic risk ranking
 
-The two branches use the same input. `risk_profile.py` contributes its own findings to the report assembled by `driver_report.py`, so the results can be inspected side by side.
+The independent model normalizes overspeed and harsh-braking observations by sample count, then ranks driver summaries.
+
+```mermaid
+flowchart LR
+    A["Driver sessions"] --> B{"Samples present?"}
+    B -->|No| X["Reject empty session"]
+    B -->|Yes| C["Accumulate speed above limit"]
+    B -->|Yes| D["Count speeding samples"]
+    B -->|Yes| E["Count harsh braking samples"]
+    C --> F["Divide risk contributions by exposure"]
+    D --> G["Calculate speeding rate"]
+    E --> H["Calculate braking rate"]
+    F --> I["Driver risk profile"]
+    G --> I
+    H --> I
+    I --> J["Sort drivers by risk and assign ranks"]
+```
 
 ## Getting started
 
